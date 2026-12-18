@@ -7,6 +7,45 @@ on: [workflow_call, workflow_dispatch]
 
 jobs:
 
+  mayo5_stack_limit:
+    name: MAYO5 signing with 1 MiB Linux stack
+    runs-on: ubuntu-latest
+    container:
+      image: openquantumsafe/ci-ubuntu-jammy:latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pin@v4
+      - name: Configure MAYO-only build
+        run: cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DOQS_MINIMAL_BUILD=SIG_mayo -DOQS_USE_OPENSSL=OFF -DOQS_DIST_BUILD=ON
+      - name: Build signature test
+        run: cmake --build build --target test_sig -j2
+      - name: Check MAYO signing under constrained stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          ulimit -s 1024
+          test "$(ulimit -s)" = "1024"
+          echo "Linux stack limit: $(ulimit -s) KiB"
+
+          ./build/tests/test_sig MAYO-1 0 0 0
+          ./build/tests/test_sig MAYO-2 0 0 0
+          ./build/tests/test_sig MAYO-3 0 0 0
+
+          set +e
+          ./build/tests/test_sig MAYO-5 0 0 0
+          mayo5_status=$?
+          set -e
+          if [ "$mayo5_status" -ne 139 ]; then
+            echo "Expected MAYO-5 to terminate with SIGSEGV (exit 139) at 1 MiB; got exit $mayo5_status"
+            exit 1
+          fi
+          echo "Confirmed: MAYO-5 signing reproduces SIGSEGV at a 1 MiB stack limit."
+
+          ulimit -s 8192
+          test "$(ulimit -s)" = "8192"
+          echo "Control stack limit: $(ulimit -s) KiB"
+          ./build/tests/test_sig MAYO-5 0 0 0
+
   linux:
     strategy:
       fail-fast: false
