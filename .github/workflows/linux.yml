@@ -40,7 +40,7 @@ jobs:
             exit 1
           fi
           echo "Confirmed: MAYO-5 signing reproduces SIGSEGV at a 1 MiB stack limit."
-          echo "::warning title=EXPECTED FAILURE::Known MAYO-5 bug reproduced: signing crashes with SIGSEGV (exit 139) at a 1 MiB Linux stack limit."
+          echo "::warning title=EXPECTED FAILURE::Known MAYO-5 bug reproduced: signing crashes with SIGSEGV (exit 139) on devices with a fixed ulimit of 1 MiB (Linux stack limit)."
 
 
           {
