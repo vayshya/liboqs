@@ -116,7 +116,7 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Diagnose Windows process and executable stack limits
-        if: runner.os == 'Windows' && !inputs.build_only
+        if: ${{ runner.os == 'Windows' && !inputs.build_only }}
         shell: pwsh
         run: |
           Add-Type @'
