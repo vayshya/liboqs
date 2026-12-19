@@ -191,6 +191,12 @@ jobs:
           } else {
               Write-Warning "No test executable was found under build."
           }
+          $testSig = $testExecutables | Where-Object { $_.Name -eq 'test_sig.exe' } | Select-Object -First 1
+          if ($testSig) {
+              Write-Host "=== Direct test_sig.exe invocation (MAYO-5) to expose in-process stack diagnostics ==="
+              & $testSig.FullName MAYO-5
+              if ($LASTEXITCODE -ne 0) { throw "test_sig.exe MAYO-5 failed with exit code $LASTEXITCODE" }
+          }
       - name: Run test suites (${{ inputs.suites }})
         if: ${{ !inputs.build_only }}
         timeout-minutes: 60
