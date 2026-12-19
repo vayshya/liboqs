@@ -116,7 +116,7 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Diagnose Windows process and executable stack limits
-        if: ${{ runner.os == 'Windows' && !inputs.build_only }}
+        if: ${{ runner.os == 'Windows' }}
         shell: pwsh
         run: |
           Add-Type @'
@@ -191,12 +191,15 @@ jobs:
           } else {
               Write-Warning "No test executable was found under build."
           }
-          $testSig = $testExecutables | Where-Object { $_.Name -eq 'test_sig.exe' } | Select-Object -First 1
-          if ($testSig) {
-              Write-Host "=== Direct test_sig.exe invocation (MAYO-5) to expose in-process stack diagnostics ==="
-              & $testSig.FullName MAYO-5
-              if ($LASTEXITCODE -ne 0) { throw "test_sig.exe MAYO-5 failed with exit code $LASTEXITCODE" }
-          }
+      - name: Run test_sig directly for in-process stack diagnostics
+        if: ${{ runner.os == 'Windows' && inputs.build_only }}
+        shell: pwsh
+        run: |
+          $testSig = Get-ChildItem build -Filter test_sig.exe -File -Recurse -ErrorAction Stop | Select-Object -First 1
+          if (-not $testSig) { throw "build/tests/test_sig.exe was not found" }
+          Write-Host "=== Direct test_sig.exe invocation (MAYO-5) ==="
+          & $testSig.FullName MAYO-5
+          if ($LASTEXITCODE -ne 0) { throw "test_sig.exe MAYO-5 failed with exit code $LASTEXITCODE" }
       - name: Run test suites (${{ inputs.suites }})
         if: ${{ !inputs.build_only }}
         timeout-minutes: 60

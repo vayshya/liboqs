@@ -14,4 +14,5 @@ jobs:
       name: windows-2025-amd64-manual
       runner: windows-2025
       cmake_args: --toolchain .CMake/toolchain_windows_amd64.cmake -DOQS_ENABLE_SIG_SLH_DSA=OFF -DOQS_ENABLE_SIG_STFL_LMS=ON -DOQS_ENABLE_SIG_STFL_XMSS=ON -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON
+      build_only: true
       suites: build,correctness,distbuild
