@@ -115,6 +115,82 @@ jobs:
         run: cmake -LA -N build
       - name: Build
         run: cmake --build build --config Release --parallel
+      - name: Diagnose Windows process and executable stack limits
+        if: runner.os == 'Windows' && !inputs.build_only
+        shell: pwsh
+        run: |
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class NativeStackInfo {
+              [DllImport("kernel32.dll")]
+              public static extern void GetCurrentThreadStackLimits(out UIntPtr lowLimit, out UIntPtr highLimit);
+          }
+          '@
+
+          [UIntPtr]$low = [UIntPtr]::Zero
+          [UIntPtr]$high = [UIntPtr]::Zero
+          [NativeStackInfo]::GetCurrentThreadStackLimits([ref]$low, [ref]$high)
+          $threadStackBytes = $high.ToUInt64() - $low.ToUInt64()
+
+          Write-Host "=== Windows runner/process diagnostics ==="
+          Write-Host "OS: $([System.Runtime.InteropServices.RuntimeInformation]::OSDescription)"
+          Write-Host "PowerShell process: PID=$PID, Is64BitProcess=$([Environment]::Is64BitProcess), Is64BitOS=$([Environment]::Is64BitOperatingSystem)"
+          Write-Host ("Current diagnostic thread stack limits: low=0x{0:X}, high=0x{1:X}, span={2} bytes ({3:N2} MiB)" -f $low.ToUInt64(), $high.ToUInt64(), $threadStackBytes, ($threadStackBytes / 1MB))
+          Write-Host "Note: this is the current thread's runtime stack range; PE headers below report the executable's configured stack reserve/commit."
+
+          function Read-PeStackInfo([string]$Path) {
+              $stream = [System.IO.File]::OpenRead($Path)
+              try {
+                  $reader = [System.IO.BinaryReader]::new($stream)
+                  $stream.Position = 0x3C
+                  $peOffset = $reader.ReadInt32()
+                  $stream.Position = $peOffset
+                  if ($reader.ReadUInt32() -ne 0x00004550) { throw "Invalid PE signature: $Path" }
+                  $machine = $reader.ReadUInt16()
+                  $sectionCount = $reader.ReadUInt16()
+                  $stream.Position = $peOffset + 20
+                  $optionalSize = $reader.ReadUInt16()
+                  $stream.Position = $peOffset + 24
+                  $magic = $reader.ReadUInt16()
+                  if ($magic -eq 0x20B) {
+                      $stream.Position = $peOffset + 24 + 72
+                      $reserve = $reader.ReadUInt64()
+                      $commit = $reader.ReadUInt64()
+                      $format = "PE32+"
+                  } elseif ($magic -eq 0x10B) {
+                      $stream.Position = $peOffset + 24 + 72
+                      $reserve = $reader.ReadUInt32()
+                      $commit = $reader.ReadUInt32()
+                      $format = "PE32"
+                  } else {
+                      throw ("Unknown PE optional-header magic 0x{0:X}" -f $magic)
+                  }
+                  [pscustomobject]@{
+                      Path = $Path
+                      Machine = ("0x{0:X4}" -f $machine)
+                      Format = $format
+                      StackReserveBytes = [UInt64]$reserve
+                      StackCommitBytes = [UInt64]$commit
+                      StackReserveMiB = [math]::Round(([double]$reserve / 1MB), 3)
+                      StackCommitKiB = [math]::Round(([double]$commit / 1KB), 1)
+                  }
+              } finally {
+                  $stream.Dispose()
+              }
+          }
+
+          $testExecutables = Get-ChildItem build -Filter test_sig.exe -File -Recurse -ErrorAction SilentlyContinue
+          if (-not $testExecutables) {
+              Write-Warning "test_sig.exe was not found under build; listing PE stack settings for available test executables."
+              $testExecutables = Get-ChildItem build -Filter *.exe -File -Recurse -ErrorAction SilentlyContinue |
+                  Where-Object { $_.FullName -match 'test|kat' } | Select-Object -First 20
+          }
+          if ($testExecutables) {
+              $testExecutables | ForEach-Object { Read-PeStackInfo $_.FullName } | Format-Table -AutoSize
+          } else {
+              Write-Warning "No test executable was found under build."
+          }
       - name: Run test suites (${{ inputs.suites }})
         if: ${{ !inputs.build_only }}
         timeout-minutes: 60
