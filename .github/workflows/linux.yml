@@ -8,7 +8,7 @@ on: [workflow_call, workflow_dispatch]
 jobs:
 
   mayo5_stack_limit:
-    name: MAYO5 signing with 1 MiB Linux stack
+    name: EXPECTED FAILURE - MAYO-5 stack overflow at 1 MiB (Linux)
     runs-on: ubuntu-latest
     container:
       image: openquantumsafe/ci-ubuntu-jammy:latest
@@ -19,7 +19,7 @@ jobs:
         run: cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DOQS_MINIMAL_BUILD=SIG_mayo -DOQS_USE_OPENSSL=OFF -DOQS_DIST_BUILD=ON
       - name: Build signature test
         run: cmake --build build --target test_sig -j2
-      - name: Check MAYO signing under constrained stack
+      - name: Reproduce expected MAYO-5 SIGSEGV at 1 MiB stack
         shell: bash
         run: |
           set -euo pipefail
