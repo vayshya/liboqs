@@ -2,6 +2,7 @@
 
 #if defined(_WIN32)
 #pragma warning(disable : 4244 4293)
+#include <windows.h>
 #endif
 
 #include <stdio.h>
@@ -16,6 +17,37 @@
 
 #include "system_info.c"
 #include "test_helpers.h"
+
+#if defined(_WIN32)
+static void print_windows_stack_limits(void) {
+    ULONG_PTR low = 0, high = 0;
+    volatile char stack_marker = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    printf("Windows main-thread stack limits: low=%p high=%p range=%llu bytes (%.2f MiB)\n",
+           (void *)low, (void *)high,
+           (unsigned long long)(high - low),
+           (double)(high - low) / (1024.0 * 1024.0));
+
+    SIZE_T committed = 0, reserved = 0;
+    ULONG_PTR cursor = low;
+    MEMORY_BASIC_INFORMATION mbi;
+    while (cursor < high && VirtualQuery((LPCVOID)cursor, &mbi, sizeof(mbi)) == sizeof(mbi)) {
+        if (mbi.State == MEM_COMMIT) committed += mbi.RegionSize;
+        else if (mbi.State == MEM_RESERVE) reserved += mbi.RegionSize;
+        ULONG_PTR next = (ULONG_PTR)mbi.BaseAddress + mbi.RegionSize;
+        if (next <= cursor) break;
+        cursor = next;
+    }
+    printf("Windows main-thread stack memory: committed=%llu bytes (%.2f KiB), reserved-uncommitted=%llu bytes (%.2f MiB)\n",
+           (unsigned long long)committed, (double)committed / 1024.0,
+           (unsigned long long)reserved, (double)reserved / (1024.0 * 1024.0));
+    if (VirtualQuery((LPCVOID)&stack_marker, &mbi, sizeof(mbi)) == sizeof(mbi)) {
+        printf("Windows main-thread current stack page: address=%p state=0x%lx protect=0x%lx region=%llu bytes\n",
+               (void *)&stack_marker, (unsigned long)mbi.State,
+               (unsigned long)mbi.Protect, (unsigned long long)mbi.RegionSize);
+    }
+}
+#endif
 
 
 typedef struct magic_s {
@@ -311,6 +343,9 @@ void *test_wrapper(void *arg) {
 
 int main(int argc, char **argv) {
 	OQS_STATUS rc;
+#if defined(_WIN32)
+	print_windows_stack_limits();
+#endif
 	OQS_init();
 #if defined(OQS_ENABLE_TEST_CONSTANT_TIME) || defined(USE_SANITIZER)
 	long int extended_tests = 0;
